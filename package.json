@@ -1,0 +1,80 @@
+{
+  "name": "hypertick",
+  "version": "0.1.0",
+  "description": "Framework-agnostic, zero-dependency real-time engine for trading UIs: typed-array tick store, frame-coalesced updates, order books, candles, worker feeds, and direct DOM binding. Adapters for React, Next.js, Preact, Vue, Svelte, vanilla.",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dom": {
+      "types": "./dist/dom.d.ts",
+      "default": "./dist/dom.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./preact": {
+      "types": "./dist/preact.d.ts",
+      "default": "./dist/preact.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "default": "./dist/svelte.js"
+    },
+    "./grid": { "types": "./dist/grid.d.ts", "default": "./dist/grid.js" },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts",
+    "bench": "node bench/throughput.ts",
+    "demo": "npm run build && node examples/serve.js"
+  },
+  "peerDependencies": {
+    "preact": ">=10",
+    "react": ">=18",
+    "vue": ">=3.3"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "preact": "^10.26.0",
+    "react": "^19.0.0",
+    "typescript": "^5.9.0",
+    "vue": "^3.5.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}
