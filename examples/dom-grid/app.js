@@ -2,6 +2,8 @@ import { TickStore, OrderBook } from "../../dist/index.js";
 import { attachWorker } from "../../dist/worker.js";
 import { bindTick, fixed, percent, compact, reorderChildren } from "../../dist/dom.js";
 import { HyperGrid } from "../../dist/grid.js";
+import { toXLSX, downloadBytes } from "../../dist/xlsx.js";
+import { CANDLE_STRIDE } from "../../dist/candles.js";
 
 // =====================================================================
 // Data
@@ -131,6 +133,7 @@ const grid = new HyperGrid($("gridView"), {
   contextMenu: (id, defaults) => [
     { label: `Ask AI about ${meta[id].t}`, hint: "AI", action: () => explainSymbol(id) },
     { label: "Show order book", action: () => selectSymbol(id) },
+    { label: `Export ${meta[id].t} candles…`, hint: "xlsx", action: () => openExport(id) },
     { label: `Set price alert…`, action: () => { $("alSym").value = meta[id].t; $("alPx").value = val(id, "last").toFixed(2); $("alPx").focus(); } },
     { separator: true },
     ...defaults,
@@ -326,7 +329,7 @@ function selectSymbol(id, scroll = true) {
   $("quote").innerHTML = `<div class="qsym">${avatar(m)}<div><b>${m.t}</b><div class="muted">${esc(m.name)} · ${m.sector}</div></div></div>`
     + `<div><div class="qlast num"></div><div style="text-align:right"><span class="pill num qchg"></span></div></div>`
     + `<div class="qmeta"><span>Bid <b class="qbid"></b></span><span>Ask <b class="qask"></b></span><span>H <b class="qh"></b></span><span>L <b class="ql"></b></span><span>Vol <b class="qv"></b></span></div>`
-    + `<div class="qbtns"><button class="btn" id="qAlert">Alert</button><button class="btn" id="qPin">${grid.isRowPinned(id) ? "Unpin" : "Pin"}</button><button class="btn" id="qAI">Ask AI</button></div>`;
+    + `<div class="qbtns"><button class="btn" id="qAlert">Alert</button><button class="btn" id="qPin">${grid.isRowPinned(id) ? "Unpin" : "Pin"}</button><button class="btn" id="qAI">Ask AI</button><button class="btn" id="qExport" title="Export candle data to Excel">Export</button></div>`;
   const q = (s) => $("quote").querySelector(s);
   quoteOffs = [
     bindTick(q(".qlast"), store, id, "last", { format: price }),
@@ -340,6 +343,8 @@ function selectSymbol(id, scroll = true) {
   q("#qAlert").onclick = () => { $("alSym").value = m.t; $("alPx").value = val(id, "last").toFixed(2); $("alPx").focus(); };
   q("#qPin").onclick = (e) => { const p = !grid.isRowPinned(id); grid.pinRow(id, p); e.target.textContent = p ? "Unpin" : "Pin"; };
   q("#qAI").onclick = () => explainSymbol(id);
+  q("#qExport").onclick = () => openExport(id);
+  trackScript(id);
   $("depthHint").textContent = "live";
   ladder.hidden = false;
   $("explainBtn").disabled = false;
@@ -451,6 +456,7 @@ function runActions(actions) {
       case "resume": setPaused(false); break;
       case "export": a.text === "excel" ? grid.exportExcel("markets.xls") : grid.exportCSV("markets.csv"); break;
       case "explain": { const id = idOf(a.text); if (id !== undefined) explainSymbol(id); break; }
+      case "export_candles": { const id = a.text ? idOf(a.text) : selectedId; if (id !== undefined && id >= 0) openExport(id, { tf: a.value ? a.value * 1000 : undefined, period: a.value2 ? a.value2 * 60_000 : undefined }); break; }
     }
   }
   if (sorts.length) grid.setSort(sorts);
@@ -477,7 +483,11 @@ function localParse(q) {
   for (const v of ["heatmap", "cards", "grid"]) if (new RegExp(`\\b${v}\\b`).test(s) && /show|view|switch|open/.test(s)) actions.push({ type: "view", text: v });
   if (/\bpause\b/.test(s)) actions.push({ type: "pause" });
   if (/\bresume|unpause|play\b/.test(s)) actions.push({ type: "resume" });
-  if (/export|download/.test(s)) actions.push({ type: "export", text: /excel|xls/.test(s) ? "excel" : "csv" });
+  const ec = q.match(/export\s+(\d+)\s*(s|sec|m|min|h|hr)\w*\s+candles?(?:\s+(?:for|of)\s+(?!the\b|last\b)([A-Za-z]{2,5})\b)?(?:\s+(?:for\s+)?(?:the\s+)?last\s+(\d+)\s*(m|min|h|hr)\w*)?/i);
+  if (ec) {
+    const unit = { s: 1, sec: 1, m: 60, min: 60, h: 3600, hr: 3600 };
+    actions.push({ type: "export_candles", text: ec[3] || null, value: +ec[1] * unit[ec[2].toLowerCase()], value2: ec[4] ? +ec[4] * (unit[ec[5].toLowerCase()] / 60) : null });
+  } else if (/export|download/.test(s)) actions.push({ type: "export", text: /excel|xls/.test(s) ? "excel" : "csv" });
   if ((m = q.match(/alert\s+(?:me\s+)?(?:if|when\s+)?([A-Za-z]{2,5})\s+(?:goes\s+|crosses\s+|is\s+)?(above|over|below|under)\s+\$?(\d+(?:\.\d+)?)/i))) actions.push({ type: "alert", text: m[1], op: /above|over/i.test(m[2]) ? ">" : "<", value: +m[3] });
   if ((m = q.match(/\bpin\s+([A-Za-z ,]+)/i))) actions.push({ type: "pin", values: m[1].split(/[ ,]+/).filter((t) => idOf(t) !== undefined) });
   return { reply: actions.length ? `Done (offline parser): ${actions.map((a) => a.type).join(", ")}.` : "I couldn't parse that offline. Try “energy up more than 1% sorted by volume”, or set ANTHROPIC_API_KEY for full AI.", actions };
@@ -716,4 +726,190 @@ setInterval(() => {
 const offFirst = store.subscribeBatch(() => { offFirst(); setTimeout(() => { grid.refresh(); const first = grid.getDisplayIds()[0]; if (first !== undefined && selectedId < 0) selectSymbol(first, false); }, 300); });
 
 // expose for debugging / scripting from the console
-Object.assign(window, { grid, store, runActions, localParse });
+// =====================================================================
+// Candle export: broadcast data recorded in the feed worker → Excel (.xlsx)
+// =====================================================================
+const TF_LABEL = { 1000: "1s", 5000: "5s", 15000: "15s", 30000: "30s", 60000: "1m", 180000: "3m", 300000: "5m", 900000: "15m", 1800000: "30m", 3600000: "1h" };
+const tzAlign = () => -new Date().getTimezoneOffset() * 60_000;
+const alignDown = (t, tf) => t - ((((t + tzAlign()) % tf) + tf) % tf);
+let reqSeq = 0;
+const pendingReq = new Map();
+worker.addEventListener("message", (e) => {
+  if (e.data?.type === "candles") { pendingReq.get(e.data.req)?.(e.data); pendingReq.delete(e.data.req); }
+});
+function queryCandles(id, from, to, tf) {
+  return new Promise((resolve) => {
+    const req = ++reqSeq;
+    pendingReq.set(req, resolve);
+    worker.postMessage({ type: "candles", req, id, from, to, tf, align: tzAlign() });
+  });
+}
+function trackScript(id) { worker.postMessage({ type: "track", id }); }
+
+const ex = { id: -1, tf: 60_000, period: 1_800_000, data: null, seq: 0 };
+const fmtTime = (t, tf) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: tf < 60_000 ? "2-digit" : undefined });
+const fmtDT = (t) => new Date(t).toLocaleString([], { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const toLocalInput = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60_000); return d.toISOString().slice(0, 19); };
+const pad = (n) => String(n).padStart(2, "0");
+const stamp = (t, withDate, secs) => { const d = new Date(t); return (withDate ? `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_` : "") + `${pad(d.getHours())}${pad(d.getMinutes())}` + (secs ? pad(d.getSeconds()) : ""); };
+
+function openExport(id, preset = {}) {
+  if (id === undefined || id < 0) return;
+  ex.id = id;
+  if (preset.tf && TF_LABEL[preset.tf]) ex.tf = preset.tf;
+  if (preset.period) ex.period = preset.period;
+  trackScript(id);
+  const m = meta[id];
+  $("exAvatar").innerHTML = avatar(m);
+  $("exTitle").textContent = `Export ${m.t} candles`;
+  $("exSub").textContent = `${m.name} · ${m.sector} · broadcast data`;
+  const now = Date.now();
+  if (!$("exFrom").value) { $("exFrom").value = toLocalInput(now - 30 * 60_000); $("exTo").value = toLocalInput(now); }
+  paintExportControls();
+  const dlg = $("exportDlg");
+  if (!dlg.open) dlg.showModal();
+  refreshExport();
+}
+
+function paintExportControls() {
+  document.querySelectorAll("#exTf button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.tf === ex.tf)));
+  document.querySelectorAll("#exPeriod button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === String(ex.period))));
+  $("exCustom").hidden = ex.period !== "custom";
+}
+
+/** Resolve the selected period to [from, to) aligned to the timeframe. */
+function exportWindow() {
+  const tf = ex.tf, now = Date.now(), partial = $("exPartial").checked;
+  const cur = alignDown(now, tf); // start of the forming candle
+  let from, to;
+  if (ex.period === "custom") {
+    from = new Date($("exFrom").value).getTime();
+    to = new Date($("exTo").value).getTime();
+    if (!(from < to)) return { error: "“From” must be before “To”." };
+    from = alignDown(from, tf);
+    to = Math.min(to, partial ? now + 1 : cur);
+  } else if (ex.period === "all") {
+    from = 0; to = partial ? now + 1 : cur;
+  } else {
+    to = partial ? now + 1 : cur;
+    from = alignDown(cur - ex.period, tf); // whole candles only
+  }
+  return { from, to };
+}
+
+async function refreshExport() {
+  const seq = ++ex.seq;
+  const w = exportWindow();
+  const m = meta[ex.id];
+  if (w.error) { showPreview(null, w.error); return; }
+  const res = await queryCandles(ex.id, w.from, w.to, ex.tf);
+  if (seq !== ex.seq) return; // a newer request is in flight
+  ex.data = res;
+  ex.window = w;
+  // availability note
+  const c = res.coverage, parts = [];
+  if (ex.tf < 60_000) {
+    if (c.secondSince) parts.push(`Tick-level <b>1-second</b> data for ${m.t} recorded since <b>${fmtTime(c.secondSince, 1000)}</b> (when the script was opened), kept 1 hour.`);
+    if (w.from < (c.secondSince ?? Infinity) && ex.period !== "all") parts.push(`<span class="warn">Seconds timeframes only cover the time since the script was opened.</span>`);
+  } else if (c.minute) {
+    parts.push(`<b>1-minute</b> data from <b>${fmtTime(c.minute.from, 60_000)}</b>. Live broadcast since <b>${fmtTime(res.feedStart, 1000)}</b>; earlier bars are simulated history.`);
+  }
+  if (res.error) parts.push(`<span class="warn">${esc(res.error)}</span>`);
+  $("exAvail").innerHTML = parts.join(" ");
+  showPreview(res.rows);
+}
+
+function showPreview(rows, error) {
+  const n = rows ? rows.length / CANDLE_STRIDE : 0;
+  const tf = ex.tf, m = meta[ex.id];
+  $("exGo").disabled = !n;
+  if (!n) {
+    $("exCount").textContent = "0 candles";
+    $("exSpan").textContent = "";
+    $("exTable").innerHTML = `<div class="m-empty">${error ? esc(error) : "No candles in this period yet. Try a longer period, or wait for more broadcast data."}</div>`;
+    $("exFile").textContent = "";
+    return;
+  }
+  const t0 = rows[0], t1 = rows[(n - 1) * CANDLE_STRIDE];
+  $("exCount").textContent = `${n.toLocaleString()} candle${n === 1 ? "" : "s"}`;
+  $("exSpan").textContent = `${TF_LABEL[tf]} · ${fmtDT(t0)} → ${fmtTime(t1 + tf, tf)}`;
+  const cell = (v, cls = "") => `<div class="${cls}">${v}</div>`;
+  let html = ["Time", "Open", "High", "Low", "Close", "Volume"].map((h, i) => cell(h, i ? "h" : "h t")).join("");
+  const row = (i) => {
+    const o = i * CANDLE_STRIDE, up = rows[o + 4] >= rows[o + 1];
+    return cell(fmtTime(rows[o], tf), "t") + cell(price(rows[o + 1])) + cell(price(rows[o + 2])) + cell(price(rows[o + 3])) + cell(price(rows[o + 4]), up ? "up" : "down") + cell(compact(rows[o + 5]));
+  };
+  if (n <= 12) for (let i = 0; i < n; i++) html += row(i);
+  else { for (let i = 0; i < 4; i++) html += row(i); html += `<div class="m-gap">… ${(n - 8).toLocaleString()} more …</div>`; for (let i = n - 4; i < n; i++) html += row(i); }
+  $("exTable").innerHTML = `<div class="m-grid">${html}</div>`;
+  $("exFile").textContent = exportFilename(m.t, tf, t0, t1 + tf);
+}
+
+function exportFilename(ticker, tf, from, to) {
+  const sameDay = new Date(from).toDateString() === new Date(to).toDateString();
+  return `${ticker}_${TF_LABEL[tf]}_${stamp(from, true, tf < 60_000)}-${stamp(to, !sameDay, tf < 60_000)}.xlsx`;
+}
+
+function exportCandles() {
+  const rows = ex.data?.rows;
+  const n = rows ? rows.length / CANDLE_STRIDE : 0;
+  if (!n) return;
+  const tf = ex.tf, m = meta[ex.id], extra = $("exExtra").checked;
+  const dateFmt = tf < 60_000 ? "dd-mmm-yyyy hh:mm:ss" : "dd-mmm-yyyy hh:mm";
+  const columns = [
+    { header: "Date & time", format: dateFmt, width: 22 },
+    { header: "Open", format: "#,##0.00", width: 12 }, { header: "High", format: "#,##0.00", width: 12 },
+    { header: "Low", format: "#,##0.00", width: 12 }, { header: "Close", format: "#,##0.00", width: 12 },
+    { header: "Volume", format: "#,##0", width: 14 },
+  ];
+  if (extra) columns.push(
+    { header: "VWAP", format: "#,##0.00", width: 12 }, { header: "Trades", format: "#,##0", width: 10 },
+    { header: "Change", format: "#,##0.00;[Red]-#,##0.00", width: 11 }, { header: "Change %", format: "0.00%;[Red]-0.00%", width: 11 },
+  );
+  const out = [];
+  let hi = -Infinity, lo = Infinity, vol = 0, pv = 0, trades = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * CANDLE_STRIDE;
+    const [t, op, h, l, c, v, vw, tr] = rows.subarray(o, o + CANDLE_STRIDE);
+    const r = [new Date(t), op, h, l, c, v];
+    if (extra) r.push(+vw.toFixed(4), tr, +(c - op).toFixed(4), op ? (c - op) / op : null);
+    out.push(r);
+    if (h > hi) hi = h; if (l < lo) lo = l; vol += v; pv += vw * v; trades += tr;
+  }
+  const first = rows[1], last = rows[(n - 1) * CANDLE_STRIDE + 4];
+  const from = rows[0], to = rows[(n - 1) * CANDLE_STRIDE] + tf;
+  const sheets = [{ name: `${m.t} ${TF_LABEL[tf]}`, columns, rows: out }];
+  if ($("exSummary").checked) {
+    const r2x = (v) => Math.round(v * 100) / 100;
+    sheets.push({
+      name: "Summary", autoFilter: false,
+      columns: [{ header: "Field", width: 22 }, { header: "Value", width: 34 }],
+      rows: [
+        ["Symbol", m.t], ["Company", m.name], ["Sector", m.sector], ["Timeframe", TF_LABEL[tf]],
+        ["From", fmtDT(from)], ["To", fmtDT(to)], ["Candles", n],
+        ["Period open", r2x(first)], ["Period high", r2x(hi)], ["Period low", r2x(lo)], ["Period close", r2x(last)],
+        ["Change", r2x(last - first)], ["Change %", `${r2x(((last - first) / first) * 100)}%`],
+        ["Total volume", vol], ["Trades", trades], ["VWAP", vol ? r2x(pv / vol) : ""],
+        ["Generated", fmtDT(Date.now())], ["Time zone", Intl.DateTimeFormat().resolvedOptions().timeZone],
+        ["Source", "hypertick broadcast recorder (simulated feed)"],
+      ],
+    });
+  }
+  const name = exportFilename(m.t, tf, from, to);
+  downloadBytes(name, toXLSX(sheets));
+  $("exportDlg").close();
+  toast(`Exported <b>${n.toLocaleString()}</b> ${TF_LABEL[tf]} candles · ${esc(name)}`);
+}
+
+$("exTf").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; ex.tf = +b.dataset.tf; paintExportControls(); refreshExport(); });
+$("exPeriod").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  ex.period = b.dataset.p === "all" || b.dataset.p === "custom" ? b.dataset.p : +b.dataset.p;
+  paintExportControls(); refreshExport();
+});
+for (const id of ["exFrom", "exTo", "exPartial"]) $(id).addEventListener("change", refreshExport);
+$("exGo").addEventListener("click", exportCandles);
+// keep the preview live while the dialog is open
+setInterval(() => { if ($("exportDlg").open) refreshExport(); }, 2000);
+
+Object.assign(window, { grid, store, runActions, localParse, openExport, queryCandles });

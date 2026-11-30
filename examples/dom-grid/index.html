@@ -125,6 +125,60 @@
     </aside>
   </main>
 </div>
+
+<!-- ============================== candle export dialog ============================== -->
+<dialog class="modal" id="exportDlg" aria-labelledby="exTitle">
+  <form method="dialog" class="modal-body" id="exportForm">
+    <header class="m-head">
+      <div class="m-title"><span id="exAvatar"></span><div><h2 id="exTitle">Export candles</h2><p class="muted" id="exSub"></p></div></div>
+      <button class="icon-btn" value="cancel" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+
+    <section class="m-sec">
+      <div class="m-label">Timeframe</div>
+      <div class="chips" id="exTf">
+        <span class="chip-cap">Sec</span>
+        <button type="button" data-tf="1000">1s</button><button type="button" data-tf="5000">5s</button><button type="button" data-tf="15000">15s</button><button type="button" data-tf="30000">30s</button>
+        <span class="chip-cap">Min</span>
+        <button type="button" data-tf="60000">1m</button><button type="button" data-tf="180000">3m</button><button type="button" data-tf="300000">5m</button><button type="button" data-tf="900000">15m</button><button type="button" data-tf="1800000">30m</button><button type="button" data-tf="3600000">1h</button>
+      </div>
+    </section>
+
+    <section class="m-sec">
+      <div class="m-label">Time period</div>
+      <div class="chips" id="exPeriod">
+        <button type="button" data-p="300000">Last 5m</button><button type="button" data-p="900000">15m</button><button type="button" data-p="1800000">30m</button>
+        <button type="button" data-p="3600000">1h</button><button type="button" data-p="7200000">2h</button><button type="button" data-p="all">All recorded</button><button type="button" data-p="custom">Custom…</button>
+      </div>
+      <div class="m-range" id="exCustom" hidden>
+        <label>From<input type="datetime-local" step="1" id="exFrom" /></label>
+        <label>To<input type="datetime-local" step="1" id="exTo" /></label>
+      </div>
+      <p class="m-note" id="exAvail"></p>
+    </section>
+
+    <section class="m-sec m-opts">
+      <label><input type="checkbox" id="exExtra" checked /> VWAP, trades &amp; change columns</label>
+      <label><input type="checkbox" id="exSummary" checked /> Summary sheet</label>
+      <label><input type="checkbox" id="exPartial" /> Include the forming (incomplete) candle</label>
+    </section>
+
+    <section class="m-preview">
+      <div class="m-prev-head"><b id="exCount">–</b><span class="muted" id="exSpan"></span></div>
+      <div class="m-table" id="exTable"></div>
+    </section>
+
+    <footer class="m-foot">
+      <span class="muted m-file" id="exFile"></span>
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" id="exGo" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export .xlsx
+      </button>
+    </footer>
+  </form>
+</dialog>
 <div class="toasts" id="toasts"></div>
 
 <script type="module" src="./app.js"></script>

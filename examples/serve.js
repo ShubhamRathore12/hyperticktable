@@ -12,7 +12,7 @@ import { z } from "zod";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
-const port = Number(process.env.PORT ?? 5173);
+const port = Number(process.env.PORT ?? 5190);
 
 const MODEL = "claude-opus-5-5";
 // Server-side refusal fallback: if Claude Opus 5.5 declines, the API retries on a fallback model.
@@ -46,7 +46,7 @@ async function checkAI() {
 const Action = z.object({
   type: z.enum([
     "filter", "clear_filters", "sort", "group", "ungroup", "show_columns", "hide_columns",
-    "search", "alert", "pin", "select", "view", "density", "pause", "resume", "export", "explain",
+    "search", "alert", "pin", "select", "view", "density", "pause", "resume", "export", "explain", "export_candles",
   ]),
   column: z.string().nullable().describe("Column key the action applies to"),
   op: z.enum([">", "<", ">=", "<=", "=", "between"]).nullable(),
@@ -76,6 +76,7 @@ Action semantics:
 - view: text = grid | cards | heatmap.  density: text = compact | comfortable | spacious.
 - pause / resume live updates.  export: text = csv | excel.
 - explain: text = ticker; asks for an AI explanation of that symbol's moves.
+- export_candles: export OHLC candle data to Excel. text = ticker (null = the open script), value = timeframe in SECONDS (1,5,15,30,60,180,300,900,1800,3600), value2 = lookback period in MINUTES (null = default). Opens an export dialog for the user to confirm.
 
 Data conventions: "chg" is percent change today (1.5 means +1.5%). "volume" is shares. "spread" is in basis points.
 "Gainers" = sort chg desc; "losers" = sort chg asc. "Top N" cannot limit rows; sort instead and say so in the reply.

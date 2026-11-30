@@ -5,9 +5,9 @@ Works with React, Next.js, Preact, Vue, Svelte, Solid, Angular, or plain JS. Run
 
 ```
 npm run build   # compile to dist/
-npm test        # 15 tests
+npm test        # 22 tests
 npm run bench   # ingest benchmark  (node bench/throughput.ts [symbols])
-npm run demo    # http://localhost:5173/examples/dom-grid/  (markets terminal; set ANTHROPIC_API_KEY for AI)
+npm run demo    # http://localhost:5190/examples/dom-grid/  (markets terminal; set ANTHROPIC_API_KEY for AI)
 ```
 
 ## Why trading UIs are slow
@@ -123,7 +123,7 @@ const grid = new HyperGrid(el, {
 | Row grouping with aggregates, collapsible groups | `setGroupBy("sector")`, `agg: "sum" \| "avg" \| "min" \| "max" \| "count"` |
 | Pinned rows | Space, right-click menu, `pinRow(id)` |
 | Row selection and Excel-like range selection | click / Shift / ⌘; drag across cells. The status bar shows Count/Sum/Avg/Min/Max |
-| Clipboard, CSV, Excel export | ⌘C, `copy()`, `exportCSV()`, `exportExcel()` (typed numbers) |
+| Clipboard, CSV, Excel export | ⌘C, `copy()`, `exportCSV()`, `exportExcel()` (real .xlsx, typed numbers) |
 | Context menu, keyboard navigation | right-click; arrows, PgUp/PgDn, Home/End, Enter, ⌘A, Esc |
 | Sparkline and bar cells, pill cells with sign colors | `kind: "spark" \| "bar" \| "pill"` |
 | Live re-sort, pause, density, save/restore layout | `setRefreshMs()`, `setPaused()`, `setRowHeight()`, `getState()` / `setState()` |
@@ -142,6 +142,33 @@ The demo server ([examples/serve.js](examples/serve.js)) adds three Claude-power
 It uses `claude-opus-5-5` at low effort, with server-side refusal fallback enabled. Run it with `ANTHROPIC_API_KEY=... npm run demo`.
 Without a key the command bar falls back to a built-in offline parser, and the AI panel says it's offline.
 The demo also runs a local statistical **signal detector** (volume spikes, breakouts and breakdowns via z-scores). It needs no API.
+
+## Recording the broadcast and exporting candles to Excel
+
+`CandleRecorder` turns every tick into OHLCV candles, with VWAP and trade count.
+Memory is bounded: per-symbol buffers grow ×2 and then wrap at `maxBars`.
+Run it where every tick is visible, such as the feed worker. It can then answer any period at any timeframe that is a multiple of its base interval.
+
+```ts
+import { CandleRecorder, toXLSX, downloadBytes } from "hypertick";
+
+const minute = new CandleRecorder({ interval: 60_000, maxBars: 480, trackAll: true }); // every symbol
+const second = new CandleRecorder({ interval: 1_000, maxBars: 3_600 });                // opened scripts only
+second.track(id);
+// per tick:
+minute.trade(id, Date.now(), price, size); second.trade(id, Date.now(), price, size);
+
+// 5-minute candles for the last hour, aligned to local time
+const rows = minute.range(id, Date.now() - 3_600_000, Date.now(), 300_000, -new Date().getTimezoneOffset() * 60_000);
+
+// real .xlsx (no dependencies): typed dates and numbers, number formats, frozen header, auto-filter
+downloadBytes("XH_5m.xlsx", toXLSX([{ name: "XH 5m", columns: [...], rows: [...] }]));
+```
+
+In the demo, open a script and click **Export**, or right-click a row → *Export candles…*. You can also type "export 15 min candles for the last 2 hours" in the command bar.
+Pick a timeframe (1s–1h) and a period (Last 5m…2h, All recorded, or a custom from/to). The live preview shows the candles before you download.
+The workbook has a candle sheet (Date & time, OHLC, Volume, VWAP, Trades, Change, Change %) and a Summary sheet.
+Seconds timeframes cover the time since the script was opened. Minute timeframes cover the whole session.
 
 ## Making an existing React / Next.js app fast
 

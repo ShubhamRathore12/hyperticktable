@@ -46,6 +46,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.ts",
     "bench": "node bench/throughput.ts",
+    "dev": "npm run build && node examples/dev.js",
     "demo": "npm run build && node examples/serve.js"
   },
   "peerDependencies": {

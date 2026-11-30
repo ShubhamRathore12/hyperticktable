@@ -10,3 +10,7 @@ export { frame, microtask, sync, manual, interval, defaultSchedule, Notifier } f
 export type { Schedule } from "./scheduler.ts";
 export { sortIds, SortedView } from "./sort.ts";
 export type { SortBy, SortDir, SortedViewOptions } from "./sort.ts";
+export { CandleRecorder, CANDLE_COLUMNS, CANDLE_STRIDE, unpackCandles } from "./candles.ts";
+export type { CandleRecorderOptions, Coverage } from "./candles.ts";
+export { toXLSX, excelDate, downloadBytes, zip, XLSX_MIME } from "./xlsx.ts";
+export type { XlsxSheet, XlsxColumn, XlsxValue } from "./xlsx.ts";

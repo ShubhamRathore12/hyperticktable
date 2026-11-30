@@ -15,6 +15,7 @@
  */
 import type { TickStore } from "./store.ts";
 import { flash as flashCell, type Format } from "./dom.ts";
+import { toXLSX, downloadBytes, type XlsxColumn } from "./xlsx.ts";
 
 // ------------------------------------------------------------------- types
 
@@ -341,7 +342,15 @@ export class HyperGrid<F extends string = string> {
     return x + "</Table></Worksheet></Workbook>";
   }
   exportCSV(filename = "export.csv", ids?: number[]): void { download(filename, this.toCSV(ids), "text/csv"); }
-  exportExcel(filename = "export.xls", ids?: number[]): void { download(filename, this.toExcelXML(ids), "application/vnd.ms-excel"); }
+  /** Real .xlsx workbook: typed numbers in each column's display format, frozen header, auto-filter. */
+  toXLSX(ids?: number[], sheet = "Export"): Uint8Array {
+    const cols = this.vcols.filter((c) => c.kind !== "spark");
+    const list = ids ?? (this.selected.size ? this.orderedSelection() : this.exportIds());
+    const columns: XlsxColumn[] = cols.map((c) => ({ header: c.header, width: Math.max(10, Math.round(c.width / 7)), format: isNum(c.kind) && !c.text ? excelFormat(c) : undefined }));
+    const rows = list.map((id) => cols.map((c) => (isNum(c.kind) && !c.text ? this.num(c, id) : this.cellString(c, id, true))));
+    return toXLSX([{ name: sheet, columns, rows }]);
+  }
+  exportExcel(filename = "export.xlsx", ids?: number[]): void { downloadBytes(filename, this.toXLSX(ids)); }
   /** Copy the cell range, else selected rows, as TSV. */
   async copy(): Promise<string> {
     let text: string;
@@ -1190,6 +1199,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string): HTMLEle
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+}
+
+/** Guess an Excel number format from a column's formatter output. */
+function excelFormat(c: Col): string {
+  const sample = c.fmt(1234.5678);
+  const dec = (sample.match(/\.(\d+)/)?.[1] ?? "").length;
+  if (sample.endsWith("%")) return "0." + "0".repeat(Math.max(2, dec)) + "\"%\"";
+  if (/[KMB]$/.test(sample)) return "#,##0";
+  return dec ? "#,##0." + "0".repeat(dec) : "#,##0";
 }
 
 function aggregate(vals: number[], agg: Agg): number {
