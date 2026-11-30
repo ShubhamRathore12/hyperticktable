@@ -410,17 +410,22 @@ renderAlerts();
 // AI copilot (Claude via the demo server) + offline command parser
 // =====================================================================
 let aiOnline = false;
-fetch("/api/ai/status").then((r) => r.json()).then((s) => {
+function setAIStatus(s) {
   aiOnline = !!s.ok;
   $("aiState").className = "ai-state " + (aiOnline ? "on" : "off");
   $("aiState").textContent = aiOnline ? "AI" : "AI offline";
   $("aiState").title = aiOnline ? `Connected: ${s.model}` : s.reason;
   $("aiModel").textContent = aiOnline ? s.model : "offline";
   if (!aiOnline) {
-    $("aiOut").innerHTML = `<p><b>AI is offline.</b> ${esc(s.reason || "")}</p><p class="muted">The command bar still works with a built-in offline parser (sort, filter, group, sectors, views, alerts, pin).</p>`;
+    $("aiOut").innerHTML = `<p><b>AI is offline.</b> ${esc(s.reason || "")}</p><p class="muted">The command bar still works with a built-in offline parser (sort, filter, group, sectors, views, alerts, pin, export candles).</p>`;
     $("briefBtn").disabled = true; $("aiQ").disabled = true;
   }
-}).catch(() => { $("aiState").className = "ai-state off"; $("aiState").textContent = "AI offline"; });
+}
+// The AI endpoints live on the Node demo server; static hosting (e.g. GitHub Pages) has none.
+fetch("/api/ai/status")
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+  .then(setAIStatus)
+  .catch(() => setAIStatus({ ok: false, reason: "This is the static build, so there's no AI server. Run it locally with `npm run demo` and ANTHROPIC_API_KEY to enable AI." }));
 
 function columnsContext() {
   return grid.getColumns().map((c) => ({ key: c.key, header: c.header, type: c.text ? "text" : c.kind === "spark" ? "sparkline" : "number", hidden: c.hidden }));
@@ -454,7 +459,7 @@ function runActions(actions) {
       case "density": { const h = { compact: 34, comfortable: 44, spacious: 54 }[a.text]; if (h) setDensity(h); break; }
       case "pause": setPaused(true); break;
       case "resume": setPaused(false); break;
-      case "export": a.text === "excel" ? grid.exportExcel("markets.xls") : grid.exportCSV("markets.csv"); break;
+      case "export": a.text === "excel" ? grid.exportExcel("markets.xlsx") : grid.exportCSV("markets.csv"); break;
       case "explain": { const id = idOf(a.text); if (id !== undefined) explainSymbol(id); break; }
       case "export_candles": { const id = a.text ? idOf(a.text) : selectedId; if (id !== undefined && id >= 0) openExport(id, { tf: a.value ? a.value * 1000 : undefined, period: a.value2 ? a.value2 * 60_000 : undefined }); break; }
     }
@@ -656,9 +661,12 @@ $("colsBtn").onclick = (e) => grid.openColumnChooser(e.currentTarget);
 $("exportBtn").onclick = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   const n = grid.getSelected().length;
+  const sym = selectedId >= 0 ? meta[selectedId].t : null;
   grid.openMenu(r.left, r.bottom + 6, [
+    { label: sym ? `${sym} candles to Excel…` : "Candles to Excel… (select a row first)", hint: "OHLC", disabled: !sym, action: () => openExport(selectedId) },
+    { separator: true },
     { label: n > 1 ? `Export ${n} selected rows (CSV)` : "Export view to CSV", action: () => grid.exportCSV("markets.csv") },
-    { label: n > 1 ? `Export ${n} selected rows (Excel)` : "Export view to Excel", action: () => grid.exportExcel("markets.xls") },
+    { label: n > 1 ? `Export ${n} selected rows (Excel)` : "Export view to Excel", action: () => grid.exportExcel("markets.xlsx") },
     { separator: true },
     { label: "Copy to clipboard", hint: "⌘C", action: () => grid.copy() },
   ]);
