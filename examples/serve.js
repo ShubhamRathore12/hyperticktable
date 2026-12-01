@@ -46,7 +46,7 @@ async function checkAI() {
 const Action = z.object({
   type: z.enum([
     "filter", "clear_filters", "sort", "group", "ungroup", "show_columns", "hide_columns",
-    "search", "alert", "pin", "select", "view", "density", "pause", "resume", "export", "explain", "export_candles",
+    "search", "alert", "pin", "select", "view", "density", "pause", "resume", "export", "explain", "export_candles", "update_interval",
   ]),
   column: z.string().nullable().describe("Column key the action applies to"),
   op: z.enum([">", "<", ">=", "<=", "=", "between"]).nullable(),
@@ -76,6 +76,7 @@ Action semantics:
 - view: text = grid | cards | heatmap.  density: text = compact | comfortable | spacious.
 - pause / resume live updates.  export: text = csv | excel.
 - explain: text = ticker; asks for an AI explanation of that symbol's moves.
+- update_interval: how often prices repaint on screen. value = milliseconds (0 = live/every frame, e.g. 500, 1000, 2000).
 - export_candles: export OHLC candle data to Excel. text = ticker (null = the open script), value = timeframe in SECONDS (1,5,15,30,60,180,300,900,1800,3600), value2 = lookback period in MINUTES (null = default). Opens an export dialog for the user to confirm.
 
 Data conventions: "chg" is percent change today (1.5 means +1.5%). "volume" is shares. "spread" is in basis points.

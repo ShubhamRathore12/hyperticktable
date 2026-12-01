@@ -30,7 +30,8 @@ export class TickStore {
     batchSubs = [];
     scheduled = false;
     schedule;
-    run = () => this.flush();
+    /** Bumped by setSchedule so a pending delivery from the old schedule is ignored. */
+    gen = 0;
     constructor(opts) {
         if (!opts.fields.length)
             throw new Error("hypertick: at least one field is required");
@@ -176,6 +177,22 @@ export class TickStore {
             this.batchSubs = this.batchSubs.filter((l) => l !== listener);
         };
     }
+    /**
+     * Change how often subscribers are notified, at runtime (e.g. a user-chosen
+     * "update every 500 ms"). Writes are never delayed or dropped; only delivery is paced.
+     * A delivery pending under the old schedule is moved to the new one.
+     */
+    setSchedule(schedule) {
+        this.schedule = schedule;
+        this.gen++;
+        if (this.scheduled)
+            this.request();
+    }
+    request() {
+        const g = this.gen;
+        this.schedule(() => { if (g === this.gen)
+            this.flush(); });
+    }
     /** Deliver pending notifications now. Called automatically by the schedule. */
     flush() {
         this.scheduled = false;
@@ -224,7 +241,7 @@ export class TickStore {
         this.dirtyA[this.dirtyCount++] = id;
         if (!this.scheduled) {
             this.scheduled = true;
-            this.schedule(this.run);
+            this.request();
         }
     }
     grow(cap) {

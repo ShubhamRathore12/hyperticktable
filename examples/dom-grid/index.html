@@ -75,8 +75,12 @@
         <div class="seg sm" id="resort" title="Live re-sort interval">
           <label>Re-sort</label><button data-ms="0">Off</button><button data-ms="1000" aria-pressed="true">1s</button><button data-ms="250">¼s</button>
         </div>
-        <div class="seg sm" id="rates" title="Simulated feed rate">
-          <label>Feed</label><button data-rate="10000">10K</button><button data-rate="100000" aria-pressed="true">100K</button><button data-rate="500000">500K</button><button data-rate="1000000">1M</button>
+        <div class="seg sm" id="updates" title="How often prices repaint on your screen. Ticks are never dropped; the latest value is shown.">
+          <label>Update</label><button data-ms="0">Live</button><button data-ms="100">100ms</button><button data-ms="250">250ms</button><button data-ms="500">500ms</button><button data-ms="1000">1s</button><button data-ms="2000">2s</button><button data-ms="custom" id="updCustomBtn">Custom</button>
+          <span class="upd-custom" id="updCustom" hidden><input id="updMs" type="number" min="0" max="60000" step="50" inputmode="numeric" aria-label="Update interval in milliseconds" /><span>ms</span></span>
+        </div>
+        <div class="seg sm" id="rates" title="Simulated exchange feed rate (ticks per second arriving from the market)">
+          <label>Sim feed</label><button data-rate="10000">10K</button><button data-rate="100000" aria-pressed="true">100K</button><button data-rate="500000">500K</button><button data-rate="1000000">1M</button>
         </div>
         <button class="btn ghost" id="resetBtn" title="Reset layout">Reset</button>
       </div>

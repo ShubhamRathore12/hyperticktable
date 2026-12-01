@@ -50,5 +50,7 @@ export declare class OrderBook {
     /** Top `n` levels of a side with cumulative totals. Reuses `out` to avoid allocation. */
     levels(side: Side, n: number, out?: Level[]): Level[];
     subscribe(fn: () => void): () => void;
+    /** Change how often subscribers are notified (e.g. every(500)). */
+    setSchedule(schedule: Schedule): void;
     flush(): void;
 }

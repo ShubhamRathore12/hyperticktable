@@ -1,4 +1,3 @@
-/** Run inside a Web Worker (or worker_threads with a `postMessage`-compatible scope). */
 export function runFeedWorker(opts) {
     const stride = opts.fields.length;
     const fieldIdx = new Map(opts.fields.map((f, i) => [f, i]));
@@ -63,13 +62,19 @@ export function runFeedWorker(opts) {
         newNames = [];
         scope.postMessage(msg, [buf.buffer]);
     };
-    const timer = setInterval(flush, opts.flushMs ?? 16);
+    let timer = setInterval(flush, opts.flushMs ?? 16);
     const cleanup = opts.connect(emit);
-    return () => {
+    const stop = () => {
         clearInterval(timer);
         if (cleanup)
             cleanup();
     };
+    return Object.assign(stop, {
+        setFlushMs(ms) {
+            clearInterval(timer);
+            timer = setInterval(flush, Math.max(4, ms));
+        },
+    });
 }
 /** Main thread: pipe a feed worker into a TickStore. Fields must match in order. */
 export function attachWorker(worker, store) {

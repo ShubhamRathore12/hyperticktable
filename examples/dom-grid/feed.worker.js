@@ -12,6 +12,7 @@ const sector = Uint8Array.from({ length: N }, (_, i) => (i * 7 + 3) % SECTORS); 
 const sectorLevel = new Float64Array(SECTORS); // percent, mean-reverting
 const vol = new Float64Array(N);
 let rate = 100_000; // ticks/sec
+let feed; // set below; messages may arrive before it exists
 
 // ---- broadcast recorder: 1-minute bars for every symbol, 1-second bars for opened scripts
 const minute = new CandleRecorder({ interval: 60_000, maxBars: 480, initialBars: 16, trackAll: true });
@@ -45,6 +46,7 @@ self.onmessage = (e) => {
   if (!m) return;
   if (m.rate) rate = m.rate;
   if (m.type === "track") second.track(m.id);
+  if (m.type === "flushMs") feed?.setFlushMs(m.ms);
   if (m.type === "candles") {
     const useSec = m.tf < 60_000 || m.tf % 60_000 !== 0;
     const rec = useSec ? second : minute;
@@ -58,7 +60,7 @@ self.onmessage = (e) => {
   }
 };
 
-runFeedWorker({
+feed = runFeedWorker({
   fields: ["bid", "ask", "last", "chg", "volume", "high", "low"],
   flushMs: 16,
   connect(emit) {

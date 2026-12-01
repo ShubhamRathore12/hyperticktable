@@ -28,7 +28,10 @@ export interface FeedWorkerOptions<F extends string> {
 }
 
 /** Run inside a Web Worker (or worker_threads with a `postMessage`-compatible scope). */
-export function runFeedWorker<F extends string>(opts: FeedWorkerOptions<F>): () => void {
+/** Stop function returned by runFeedWorker; `setFlushMs` changes the batch rate live. */
+export type FeedWorkerHandle = (() => void) & { setFlushMs(ms: number): void };
+
+export function runFeedWorker<F extends string>(opts: FeedWorkerOptions<F>): FeedWorkerHandle {
   const stride = opts.fields.length;
   const fieldIdx = new Map<string, number>(opts.fields.map((f, i) => [f, i]));
   const ids = new Map<string, number>();
@@ -94,12 +97,18 @@ export function runFeedWorker<F extends string>(opts: FeedWorkerOptions<F>): () 
     scope.postMessage(msg, [buf.buffer]);
   };
 
-  const timer = setInterval(flush, opts.flushMs ?? 16);
+  let timer = setInterval(flush, opts.flushMs ?? 16);
   const cleanup = opts.connect(emit);
-  return () => {
+  const stop = () => {
     clearInterval(timer);
     if (cleanup) cleanup();
   };
+  return Object.assign(stop, {
+    setFlushMs(ms: number) {
+      clearInterval(timer);
+      timer = setInterval(flush, Math.max(4, ms));
+    },
+  });
 }
 
 interface WorkerLike {

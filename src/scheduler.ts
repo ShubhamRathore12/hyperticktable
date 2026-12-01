@@ -26,6 +26,21 @@ export const interval =
     setTimeout(flush, ms);
   };
 
+/**
+ * User-paced delivery: at most once every `ms`, painted on an animation frame.
+ * `every(0)` (or anything ≤ 16) is the same as `frame` — real-time.
+ */
+export const every = (ms: number): Schedule => {
+  if (!(ms > 16)) return frame;
+  // Fixed cadence: deliver `ms` after the previous delivery (immediately if idle longer),
+  // so a steady stream repaints exactly once per interval.
+  let last = -Infinity;
+  return (flush) => {
+    const wait = Math.max(0, last + ms - performance.now() - 8);
+    setTimeout(() => frame(() => { last = performance.now(); flush(); }), wait);
+  };
+};
+
 export const defaultSchedule: Schedule =
   typeof requestAnimationFrame === "function" ? frame : microtask;
 
@@ -41,8 +56,8 @@ function report(err: unknown): void {
 export class Notifier {
   private subs: Array<() => void> = [];
   private scheduled = false;
-  private readonly schedule: Schedule;
-  private readonly run = (): void => this.flush();
+  private schedule: Schedule;
+  private gen = 0;
 
   constructor(schedule: Schedule = defaultSchedule) {
     this.schedule = schedule;
@@ -58,7 +73,19 @@ export class Notifier {
   notify(): void {
     if (this.scheduled) return;
     this.scheduled = true;
-    this.schedule(this.run);
+    this.request();
+  }
+
+  /** Change the delivery pace at runtime; a pending delivery moves to the new schedule. */
+  setSchedule(schedule: Schedule): void {
+    this.schedule = schedule;
+    this.gen++;
+    if (this.scheduled) this.request();
+  }
+
+  private request(): void {
+    const g = this.gen;
+    this.schedule(() => { if (g === this.gen) this.flush(); });
   }
 
   flush(): void {

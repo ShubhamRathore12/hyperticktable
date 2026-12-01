@@ -62,6 +62,18 @@ createSocket({ url, onOpen: send => send(sub), onMessage: data => {/* write to s
 
 **Schedules** control when subscribers are notified: `frame` (default in browsers), `microtask` (default in Node), `interval(ms)`, `sync`, `manual`.
 
+**User-controlled update speed.** Change the pace at runtime, for example from a settings dropdown.
+Ticks are never dropped or delayed in the store; each view just shows the latest value at the chosen pace:
+
+```ts
+import { every } from "hypertick";
+quotes.setSchedule(every(500)); // repaint at most every 500 ms (fixed cadence)
+quotes.setSchedule(every(0));   // back to live (every animation frame)
+book.setSchedule(every(500));   // OrderBook / CandleSeries support it too
+```
+In the demo, **Update** in the toolbar offers Live / 100ms / 250ms / 500ms / 1s / 2s / Custom (any value in ms), and your choice is saved.
+You can also say "update every 2 seconds" in the command bar.
+
 ## Adapters
 
 | Import | API |

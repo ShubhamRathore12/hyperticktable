@@ -111,3 +111,37 @@ test("svelte readable contract", () => {
   s.set("A", "last", 2); s.flush(); off();
   assert.deepEqual(got, [1, 2]);
 });
+
+test("setSchedule changes delivery pace at runtime; pending delivery moves to the new schedule", async () => {
+  const s = new TickStore({ fields: ["v"], schedule: manual });
+  let n = 0;
+  s.subscribe("A", () => n++);
+  s.set("A", "v", 1); // pending under `manual` (would never deliver)
+  assert.equal(n, 0);
+  const queued: Array<() => void> = [];
+  s.setSchedule((flush) => { queued.push(flush); }); // e.g. a timer-based pace
+  assert.equal(queued.length, 1, "pending delivery re-requested on the new schedule");
+  queued[0]!();
+  assert.equal(n, 1);
+  // a stale callback from an older schedule is ignored
+  s.set("A", "v", 2);
+  const stale = queued.at(-1)!;
+  s.setSchedule((flush) => flush()); // switch to sync: pending flushes now
+  assert.equal(n, 2);
+  stale();
+  s.set("A", "v", 3); // sync now
+  assert.equal(n, 3);
+});
+
+test("every(ms) paces deliveries", async () => {
+  const { every } = await import("../src/index.ts");
+  const s = new TickStore({ fields: ["v"], schedule: every(60) });
+  let n = 0;
+  s.subscribe("A", () => n++);
+  const t0 = performance.now();
+  for (let i = 0; i < 50; i++) { s.set("A", "v", i); await new Promise((r) => setTimeout(r, 5)); }
+  await new Promise((r) => setTimeout(r, 120));
+  const elapsed = performance.now() - t0;
+  assert.ok(n >= 2 && n <= Math.ceil(elapsed / 50), `deliveries ${n} in ${elapsed.toFixed(0)}ms`);
+  assert.equal(s.get("A", "v"), 49, "no writes lost");
+});

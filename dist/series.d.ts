@@ -47,5 +47,7 @@ export declare class CandleSeries {
     at(i: number, out?: Partial<Candle>): Candle;
     toArray(): Candle[];
     subscribe(fn: () => void): () => void;
+    /** Change how often subscribers are notified (e.g. every(500)). */
+    setSchedule(schedule: Schedule): void;
     flush(): void;
 }

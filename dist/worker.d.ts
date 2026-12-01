@@ -18,7 +18,11 @@ export interface FeedWorkerOptions<F extends string> {
     flushMs?: number;
 }
 /** Run inside a Web Worker (or worker_threads with a `postMessage`-compatible scope). */
-export declare function runFeedWorker<F extends string>(opts: FeedWorkerOptions<F>): () => void;
+/** Stop function returned by runFeedWorker; `setFlushMs` changes the batch rate live. */
+export type FeedWorkerHandle = (() => void) & {
+    setFlushMs(ms: number): void;
+};
+export declare function runFeedWorker<F extends string>(opts: FeedWorkerOptions<F>): FeedWorkerHandle;
 interface WorkerLike {
     addEventListener(type: "message", fn: (ev: MessageEvent) => void): void;
     removeEventListener(type: "message", fn: (ev: MessageEvent) => void): void;

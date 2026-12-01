@@ -40,8 +40,9 @@ export declare class TickStore<F extends string = string> {
     private subs;
     private batchSubs;
     private scheduled;
-    private readonly schedule;
-    private readonly run;
+    private schedule;
+    /** Bumped by setSchedule so a pending delivery from the old schedule is ignored. */
+    private gen;
     constructor(opts: TickStoreOptions<F>);
     /** Intern a symbol and return its integer id (creates it if missing). */
     id(symbol: SymbolRef): number;
@@ -71,6 +72,13 @@ export declare class TickStore<F extends string = string> {
     subscribe(symbol: SymbolRef, listener: Listener): () => void;
     /** Called once per flush with every symbol id that changed. Ideal for grids/canvas. */
     subscribeBatch(listener: BatchListener): () => void;
+    /**
+     * Change how often subscribers are notified, at runtime (e.g. a user-chosen
+     * "update every 500 ms"). Writes are never delayed or dropped; only delivery is paced.
+     * A delivery pending under the old schedule is moved to the new one.
+     */
+    setSchedule(schedule: Schedule): void;
+    private request;
     /** Deliver pending notifications now. Called automatically by the schedule. */
     flush(): void;
     private mark;

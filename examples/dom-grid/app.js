@@ -1,4 +1,4 @@
-import { TickStore, OrderBook } from "../../dist/index.js";
+import { TickStore, OrderBook, every } from "../../dist/index.js";
 import { attachWorker } from "../../dist/worker.js";
 import { bindTick, fixed, percent, compact, reorderChildren } from "../../dist/dom.js";
 import { HyperGrid } from "../../dist/grid.js";
@@ -318,7 +318,7 @@ book.subscribe(() => {
   paint(askRows, asks); paint(bidRows, bids);
   $("lspread").textContent = `Spread ${book.spread.toFixed(2)} · Mid ${book.mid.toFixed(2)}`;
 });
-setInterval(rebuildBook, 120);
+let bookTimer = setInterval(rebuildBook, 120);
 
 function selectSymbol(id, scroll = true) {
   if (id === undefined || id < 0) return;
@@ -459,6 +459,7 @@ function runActions(actions) {
       case "density": { const h = { compact: 34, comfortable: 44, spacious: 54 }[a.text]; if (h) setDensity(h); break; }
       case "pause": setPaused(true); break;
       case "resume": setPaused(false); break;
+      case "update_interval": if (a.value != null) setUpdateInterval(a.value); break;
       case "export": a.text === "excel" ? grid.exportExcel("markets.xlsx") : grid.exportCSV("markets.csv"); break;
       case "explain": { const id = idOf(a.text); if (id !== undefined) explainSymbol(id); break; }
       case "export_candles": { const id = a.text ? idOf(a.text) : selectedId; if (id !== undefined && id >= 0) openExport(id, { tf: a.value ? a.value * 1000 : undefined, period: a.value2 ? a.value2 * 60_000 : undefined }); break; }
@@ -486,6 +487,8 @@ function localParse(q) {
   if (/ungroup|no group/.test(s)) actions.push({ type: "ungroup" });
   if (/signal|spike|breakout/.test(s) && !/sort/.test(s)) actions.push({ type: "sort", column: "signal", direction: "desc" });
   for (const v of ["heatmap", "cards", "grid"]) if (new RegExp(`\\b${v}\\b`).test(s) && /show|view|switch|open/.test(s)) actions.push({ type: "view", text: v });
+  if ((m = s.match(/(?:update|refresh|repaint|tick)\w*\s+(?:every\s+|at\s+)?(\d+(?:\.\d+)?)\s*(ms|milli\w*|s|sec\w*)\b/))) actions.push({ type: "update_interval", value: /^m/.test(m[2]) ? +m[1] : +m[1] * 1000 });
+  else if (/real[- ]?time|live updates|every frame/.test(s)) actions.push({ type: "update_interval", value: 0 });
   if (/\bpause\b/.test(s)) actions.push({ type: "pause" });
   if (/\bresume|unpause|play\b/.test(s)) actions.push({ type: "resume" });
   const ec = q.match(/export\s+(\d+)\s*(s|sec|m|min|h|hr)\w*\s+candles?(?:\s+(?:for|of)\s+(?!the\b|last\b)([A-Za-z]{2,5})\b)?(?:\s+(?:for\s+)?(?:the\s+)?last\s+(\d+)\s*(m|min|h|hr)\w*)?/i);
@@ -650,7 +653,7 @@ function setPaused(p) {
   $("pauseBtn").setAttribute("aria-pressed", String(p));
   $("pauseBtn").querySelector("span").textContent = p ? "Resume" : "Pause";
   $("liveBadge").classList.toggle("paused", p);
-  $("liveBadge").lastChild.textContent = p ? "Paused" : "Streaming";
+  paintLiveBadge();
 }
 seg("views", (d) => setView(d.view));
 seg("density", (d) => setDensity(+d.h));
@@ -709,6 +712,59 @@ attachWorker(worker, store);
 let ticks = 0;
 worker.addEventListener("message", (e) => { if (e.data?.stat) ticks += e.data.stat; });
 seg("rates", (d) => worker.postMessage({ rate: +d.rate }));
+
+// =====================================================================
+// Update interval: how often the UI repaints (user's choice, saved per browser).
+// Writes still land instantly; every view just shows the latest value at this pace.
+// =====================================================================
+const UPDATE_PRESETS = [0, 100, 250, 500, 1000, 2000];
+let updateMs = 0;
+const fmtMs = (ms) => (ms === 0 ? "Live" : ms % 1000 === 0 ? `${ms / 1000}s` : `${ms}ms`);
+function setUpdateInterval(ms, opts = {}) {
+  ms = Math.round(+ms);
+  if (!Number.isFinite(ms) || ms < 0) return;
+  ms = ms <= 16 ? 0 : Math.min(ms, 60_000);
+  updateMs = ms;
+  const sched = every(ms);
+  store.setSchedule(sched);
+  book.setSchedule(sched);
+  // ship worker batches no faster than the UI can use them (saves postMessage/CPU)
+  worker.postMessage({ type: "flushMs", ms: ms ? Math.min(Math.max(16, ms / 2), 500) : 16 });
+  clearInterval(bookTimer);
+  bookTimer = setInterval(rebuildBook, Math.max(120, ms));
+  // controls
+  const preset = UPDATE_PRESETS.includes(ms);
+  document.querySelectorAll("#updates button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.ms === "custom" ? !preset : +b.dataset.ms === ms)));
+  $("updCustom").hidden = preset && !opts.keepCustomOpen;
+  $("updCustomBtn").textContent = preset ? "Custom" : fmtMs(ms);
+  if (!preset) $("updMs").value = ms;
+  paintLiveBadge();
+  try { localStorage.setItem("ht-update-ms", String(ms)); } catch {}
+  if (opts.announce) toast(ms ? `Prices now update every <b>${fmtMs(ms)}</b>` : "Prices update <b>live</b> (every frame)");
+}
+function paintLiveBadge() {
+  const paused = grid.isPaused();
+  $("liveBadge").innerHTML = `<i></i>${paused ? "Paused" : "Streaming"}${!paused && updateMs ? ` <span class="rate">· ${fmtMs(updateMs)}</span>` : ""}`;
+}
+$("updates").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.ms === "custom") {
+    $("updCustom").hidden = false;
+    $("updMs").value = updateMs || 750;
+    $("updMs").focus();
+    $("updMs").select();
+    return;
+  }
+  setUpdateInterval(+b.dataset.ms, { announce: true });
+});
+$("updMs").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); setUpdateInterval($("updMs").value, { announce: true }); $("updMs").blur(); }
+  if (e.key === "Escape") { $("updCustom").hidden = UPDATE_PRESETS.includes(updateMs); $("updMs").blur(); }
+});
+$("updMs").addEventListener("change", () => setUpdateInterval($("updMs").value, { announce: true }));
+try { const saved = localStorage.getItem("ht-update-ms"); setUpdateInterval(saved === null ? 0 : +saved); } catch { setUpdateInterval(0); }
 
 let patched = 0;
 store.subscribeBatch((_, n) => { patched += n; });

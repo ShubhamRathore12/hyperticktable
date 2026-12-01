@@ -45,8 +45,9 @@ export class TickStore<F extends string = string> {
   private subs: Array<Listener[] | undefined> = [];
   private batchSubs: BatchListener[] = [];
   private scheduled = false;
-  private readonly schedule: Schedule;
-  private readonly run = (): void => this.flush();
+  private schedule: Schedule;
+  /** Bumped by setSchedule so a pending delivery from the old schedule is ignored. */
+  private gen = 0;
 
   constructor(opts: TickStoreOptions<F>) {
     if (!opts.fields.length) throw new Error("hypertick: at least one field is required");
@@ -199,6 +200,22 @@ export class TickStore<F extends string = string> {
     };
   }
 
+  /**
+   * Change how often subscribers are notified, at runtime (e.g. a user-chosen
+   * "update every 500 ms"). Writes are never delayed or dropped; only delivery is paced.
+   * A delivery pending under the old schedule is moved to the new one.
+   */
+  setSchedule(schedule: Schedule): void {
+    this.schedule = schedule;
+    this.gen++;
+    if (this.scheduled) this.request();
+  }
+
+  private request(): void {
+    const g = this.gen;
+    this.schedule(() => { if (g === this.gen) this.flush(); });
+  }
+
   /** Deliver pending notifications now. Called automatically by the schedule. */
   flush(): void {
     this.scheduled = false;
@@ -237,7 +254,7 @@ export class TickStore<F extends string = string> {
     this.dirtyA[this.dirtyCount++] = id;
     if (!this.scheduled) {
       this.scheduled = true;
-      this.schedule(this.run);
+      this.request();
     }
   }
 

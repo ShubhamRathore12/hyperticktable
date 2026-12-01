@@ -13,6 +13,11 @@ export declare const sync: Schedule;
 export declare const manual: Schedule;
 /** Deliver at most every `ms` milliseconds (e.g. 100ms for a slow blotter). */
 export declare const interval: (ms: number) => Schedule;
+/**
+ * User-paced delivery: at most once every `ms`, painted on an animation frame.
+ * `every(0)` (or anything ≤ 16) is the same as `frame` — real-time.
+ */
+export declare const every: (ms: number) => Schedule;
 export declare const defaultSchedule: Schedule;
 declare function report(err: unknown): void;
 /**
@@ -22,11 +27,14 @@ declare function report(err: unknown): void;
 export declare class Notifier {
     private subs;
     private scheduled;
-    private readonly schedule;
-    private readonly run;
+    private schedule;
+    private gen;
     constructor(schedule?: Schedule);
     subscribe(fn: () => void): () => void;
     notify(): void;
+    /** Change the delivery pace at runtime; a pending delivery moves to the new schedule. */
+    setSchedule(schedule: Schedule): void;
+    private request;
     flush(): void;
 }
 export { report as reportListenerError };

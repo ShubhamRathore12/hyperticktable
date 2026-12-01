@@ -104,6 +104,10 @@ export class CandleSeries {
     subscribe(fn) {
         return this.notifier.subscribe(fn);
     }
+    /** Change how often subscribers are notified (e.g. every(500)). */
+    setSchedule(schedule) {
+        this.notifier.setSchedule(schedule);
+    }
     flush() {
         this.notifier.flush();
     }
